@@ -5,6 +5,9 @@
 #                      (Wine says "dummy_videoN", so JMStudio cannot read the vendor/product ID)
 #                0003: the camera's display name is "@device:pnp:<DevicePath>" like on Windows
 #                      (JMStudio's Moose module parses vid_/&mi_ out of it)
+#                0007: a USB camera's FriendlyName is its interface string like on Windows
+#                      ("JMM8xxxxxx_A" instead of "KYT Camera A: JMM8xxxxxx_A"; JMStudio takes
+#                      the scanner's serial number from it)
 #   mf.dll       0002: Media Foundation lists the cameras (Qt's camera list, which JMStudio
 #                      uses to find the scanner's serial number, is empty without it)
 #   qcapjm       0004: the camera filter gets IAMCameraControl and more V4L2 controls (exposure,

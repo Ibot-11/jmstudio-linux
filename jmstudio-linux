@@ -319,12 +319,6 @@ cmd_run() {
 			notify "The camera fix could not be installed, the scanner will not be found. Run 'jmstudio-linux doctor' in a terminal (log: $LOG_DIR/camerafix.log)."
 		fi
 	fi
-	# The Fox's serial cannot be read under Wine; show it until JMStudio has switched to the Fox
-	# (ScannerType 22 is stored once the serial was entered).
-	local sn
-	if sn="$(fox_serial)" && ! grep -qs '"ScannerType"=dword:00000016' "$(wine_prefix)/user.reg"; then
-		notify "3DMakerpro Fox: when JMStudio asks for the serial number, enter $sn"
-	fi
 	cd "$(dirname "$EXE")"
 	run_in_prefix "$EXE" "$@"
 }
@@ -501,17 +495,6 @@ cmd_uninstall() {
 	return 0
 }
 
-# Serial number of a plugged-in Fox (USB iSerial of its cameras). JMStudio cannot read it itself
-# under Wine (it asks SonixCamera.dll, which needs IKsTopologyInfo/IKsControl), so we show it.
-fox_serial() {
-	local d
-	for d in /sys/bus/usb/devices/*; do
-		[[ -f $d/idVendor && $(cat "$d/idVendor") == 0c45 && $(cat "$d/idProduct") == 636a ]] || continue
-		cat "$d/serial" 2>/dev/null && return 0
-	done
-	return 1
-}
-
 # RAM + swap in GiB. Processing a scan needs a lot: texture mapping alone used ~11 GB with a Fox.
 MIN_MEMORY_GIB=24
 memory_gib() { awk '/^(MemTotal|SwapTotal):/ {kb += $2} END {printf "%d", kb / 1048576}' /proc/meminfo; }
@@ -559,9 +542,6 @@ cmd_doctor() {
 		note "other cameras: $(lsusb | grep -iE 'kyt|jimu|3dmaker|0c45' | tr '\n' ';' || true)"
 	fi
 	[[ -f /etc/udev/rules.d/70-3dmakerpro.rules ]] && pass "udev rules installed" || note "udev rules not installed ($SCRIPT udev)"
-	local sn; if sn="$(fox_serial)"; then
-		note "Fox serial number: $sn - JMStudio cannot read it under Wine; enter it when it asks for a serial number"
-	fi
 	if compgen -G '/sys/class/video4linux/video*' >/dev/null; then
 		local v; for v in /sys/class/video4linux/video*; do note "${v##*/}: $(cat "$v/name" 2>/dev/null)"; done
 	fi
@@ -784,9 +764,6 @@ Done. Plug the scanner in and start "JMStudio (3DMakerpro)" from your applicatio
 (or run: jmstudio-linux run). The first start needs an internet connection and a login.
 Something wrong? Run: jmstudio-linux doctor
 EOF
-	local sn; if sn="$(fox_serial)"; then
-		printf '\n\033[1mFox:\033[0m when JMStudio asks for the serial number, enter: \033[1m%s\033[0m\n' "$sn"
-	fi
 }
 
 # ---------------------------------------------------------------- main
