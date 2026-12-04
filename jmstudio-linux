@@ -480,6 +480,21 @@ cmd_uninstall() {
 	return 0
 }
 
+# Serial number of a plugged-in Fox (USB iSerial of its cameras). JMStudio cannot read it itself
+# under Wine (it asks SonixCamera.dll, which needs IKsTopologyInfo/IKsControl), so we show it.
+fox_serial() {
+	local d
+	for d in /sys/bus/usb/devices/*; do
+		[[ -f $d/idVendor && $(cat "$d/idVendor") == 0c45 && $(cat "$d/idProduct") == 636a ]] || continue
+		cat "$d/serial" 2>/dev/null && return 0
+	done
+	return 1
+}
+
+# RAM + swap in GiB. Processing a scan needs a lot: texture mapping alone used ~11 GB with a Fox.
+MIN_MEMORY_GIB=24
+memory_gib() { awk '/^(MemTotal|SwapTotal):/ {kb += $2} END {printf "%d", kb / 1048576}' /proc/meminfo; }
+
 cmd_doctor() {
 	local ok=0 bad=0
 	pass() { printf '  \033[32mok\033[0m    %s\n' "$*"; ok=$((ok+1)); }
@@ -523,10 +538,18 @@ cmd_doctor() {
 		note "other cameras: $(lsusb | grep -iE 'kyt|jimu|3dmaker|0c45' | tr '\n' ';' || true)"
 	fi
 	[[ -f /etc/udev/rules.d/70-3dmakerpro.rules ]] && pass "udev rules installed" || note "udev rules not installed ($SCRIPT udev)"
+	local sn; if sn="$(fox_serial)"; then
+		note "Fox serial number: $sn - JMStudio cannot read it under Wine; enter it when it asks for a serial number"
+	fi
 	if compgen -G '/sys/class/video4linux/video*' >/dev/null; then
 		local v; for v in /sys/class/video4linux/video*; do note "${v##*/}: $(cat "$v/name" 2>/dev/null)"; done
 	fi
 	id -nG | tr ' ' '\n' | grep -qx video && pass "user is in group 'video'" || note "user not in group 'video' (cameras may need it)"
+
+	echo "Memory"
+	local mem; mem="$(memory_gib)"
+	if (( mem >= MIN_MEMORY_GIB )); then pass "RAM + swap: $mem GiB"
+	else note "RAM + swap: only $mem GiB - processing a scan can need more (texture mapping alone ~11 GB); JMStudio is then closed by the OOM killer. Add swap, see README > Troubleshooting"; fi
 
 	echo "Graphics"
 	if command -v vulkaninfo >/dev/null; then
@@ -740,6 +763,9 @@ Done. Plug the scanner in and start "JMStudio (3DMakerpro)" from your applicatio
 (or run: jmstudio-linux run). The first start needs an internet connection and a login.
 Something wrong? Run: jmstudio-linux doctor
 EOF
+	local sn; if sn="$(fox_serial)"; then
+		printf '\n\033[1mFox:\033[0m when JMStudio asks for the serial number, enter: \033[1m%s\033[0m\n' "$sn"
+	fi
 }
 
 # ---------------------------------------------------------------- main

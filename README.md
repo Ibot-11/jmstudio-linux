@@ -27,7 +27,7 @@ Without the camera fix JMStudio never identifies the scanner at all, so it is a 
 A **3DMakerpro Fox** (`0c45:636a`, `0c45:636b`, "KYT Camera A/B") has been reported working: live preview and scanning, on Fedora 45 with Proton Experimental 11.0 (without the Steam Linux Runtime) and JMStudio 2.6.17. One difference to the Moose:
 
 - **JMStudio cannot read the Fox's serial number by itself.** It reads it from the cameras' flash memory through `SonixCamera.dll`, which talks to the cameras' UVC extension unit through DirectShow's `IKsTopologyInfo`/`IKsControl`; Wine has neither. JMStudio then starts as "CR-Scan Lizard" and cannot download the calibration (`Download calib file ... Error:sn file not found`).
-- **Workaround:** enter the serial number in the dialog JMStudio shows. It is the cameras' USB serial: `lsusb -v -d 0c45:636a | grep iSerial` (for example `JMM8xxxxxx`). JMStudio then downloads the calibration, switches to **Fox** (`mooseLitePlugin.dll`, `MooseLite_KYT_100W`) and remembers the scanner type for the next start.
+- **Workaround:** enter the serial number in the dialog JMStudio shows. It is the cameras' USB serial; the installer prints it at the end and `jmstudio-linux doctor` shows it (or: `lsusb -v -d 0c45:636a | grep iSerial`, for example `JMM8xxxxxx`). JMStudio then downloads the calibration, switches to **Fox** (`mooseLitePlugin.dll`, `MooseLite_KYT_100W`) and remembers the scanner type for the next start.
 
 ## Install
 
@@ -151,7 +151,7 @@ The Moose's cameras deliver **10 fps**: every mode they advertise (MJPEG 640x480
 
 **JMStudio hangs at start at 100% CPU, or the Proton log ends in `double free or corruption`** - this is a crash in Proton's own graphics start-up (DXVK/Vulkan), before JMStudio touches a camera. It also happens without the camera fix (2 of 30 starts in a test; 5 of 30 with it, too few runs to tell the difference). Close the hung process (`pkill -x JMStudio.exe`) and start again.
 
-**JMStudio closes during texture mapping / mesh processing** - the machine ran out of memory and the kernel's OOM killer stopped a worker (`journalctl -k | grep -i 'out of memory'` shows e.g. `Killed process ... (JMTextureMappin)`). With a Fox scan, `JMTextureMapping.exe` alone used about 11 GB, on top of about 4 GB for JMStudio; 22 GB RAM plus 8 GB zram were not enough. Add swap on disk next to zram (on btrfs: `sudo btrfs subvolume create /var/swap && sudo btrfs filesystem mkswapfile --size 16g /var/swap/swapfile && sudo swapon -p 10 /var/swap/swapfile`, plus `/var/swap/swapfile none swap defaults,pri=10 0 0` in `/etc/fstab`; on other filesystems see your distro's swap documentation), close other programs, or lower the texture resolution / point density in JMStudio.
+**JMStudio closes during texture mapping / mesh processing** - the machine ran out of memory and the kernel's OOM killer stopped a worker (`journalctl -k | grep -i 'out of memory'` shows e.g. `Killed process ... (JMTextureMappin)`). With a Fox scan, `JMTextureMapping.exe` alone used about 11 GB, on top of about 4 GB for JMStudio; 22 GB RAM plus 8 GB zram were not enough. `jmstudio-linux doctor` warns when RAM plus swap is below 24 GiB. Add swap on disk next to zram (on btrfs: `sudo btrfs subvolume create /var/swap && sudo btrfs filesystem mkswapfile --size 16g /var/swap/swapfile && sudo swapon -p 10 /var/swap/swapfile`, plus `/var/swap/swapfile none swap defaults,pri=10 0 0` in `/etc/fstab`; on other filesystems see your distro's swap documentation), close other programs, or lower the texture resolution / point density in JMStudio.
 
 **Installer fails or the program crashes at start** - install the Visual C++ runtime with `./jmstudio-linux winetricks vcrun2022` and try again.
 
@@ -181,9 +181,9 @@ Mit diesem Repo läuft **JMStudio**, die Windows-Software für den **3DMakerpro 
 
 **Voraussetzungen:** Steam mit *Proton Experimental*, Vulkan-fähige GPU, `usbutils`, für den Kamera-Fix `clang`, `lld`, `llvm`, `flex`, `bison`, `gcc`, `make`, `patch`, `curl` und die libv4l2-Header (`v4l-utils` / `libv4l-dev` / `libv4l-devel`; ohne sie verbindet JMStudio zwar, bekommt aber kein Bild); ein kostenloses JMMeta-Konto für den Download.
 
-**Fox:** Mit einem 3DMakerpro Fox (`0c45:636a`, `0c45:636b`) funktionieren Livebild und Scannen ebenfalls. Die Seriennummer kann JMStudio unter Wine nicht selbst auslesen: im Dialog die USB-Seriennummer der Kameras eintragen (`lsusb -v -d 0c45:636a | grep iSerial`, z. B. `JMM8xxxxxx`).
+**Fox:** Mit einem 3DMakerpro Fox (`0c45:636a`, `0c45:636b`) funktionieren Livebild und Scannen ebenfalls. Die Seriennummer kann JMStudio unter Wine nicht selbst auslesen: im Dialog die USB-Seriennummer der Kameras eintragen. Der Installer zeigt sie am Ende an, ebenso `jmstudio-linux doctor` (oder `lsusb -v -d 0c45:636a | grep iSerial`, z. B. `JMM8xxxxxx`).
 
-**Speicher:** Die Nachbearbeitung braucht viel RAM (Texture Mapping beim Fox allein ca. 11 GB, dazu ca. 4 GB für JMStudio). Schließt sich JMStudio dabei und meldet `journalctl -k` `Out of memory`, zusätzlichen Swap auf der Festplatte einrichten oder die Texturauflösung senken (Details im englischen Abschnitt *Troubleshooting*).
+**Speicher:** Die Nachbearbeitung braucht viel RAM (Texture Mapping beim Fox allein ca. 11 GB, dazu ca. 4 GB für JMStudio). Schließt sich JMStudio dabei und meldet `journalctl -k` `Out of memory`, zusätzlichen Swap auf der Festplatte einrichten (`jmstudio-linux doctor` warnt unter 24 GiB RAM + Swap) oder die Texturauflösung senken (Details im englischen Abschnitt *Troubleshooting*).
 
 **Installation in einem Schritt**
 
