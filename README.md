@@ -13,7 +13,7 @@ JMStudio installs, starts, **recognises and connects to the Moose**, shows the l
 | Part | State |
 | --- | --- |
 | Proton Experimental prefix, `setup`, `run`, logs, menu entry | works (CachyOS, Proton Experimental 11.0 / Wine 11.0, JMStudio 2.6.17) |
-| USB access (`udev` rules) | works, tested with a Moose (`bcdc:000a`, `bcdc:000b`) |
+| USB access (`udev` rules) | works, tested with a Moose (`bcdc:000a`, `bcdc:000b`) and a Fox (`0c45:636a`, `0c45:636b`) |
 | **Camera fix** (patched Wine `devenum.dll`, `mf.dll` and a camera filter `qcapjm`) | JMStudio finds the scanner's serial number, switches from the default "CR-Scan Lizard" to **Moose**, loads `moosePlugin.dll`, finds both cameras and logs `Connect scanner successfully` |
 | Camera capture | works in a test program using JMStudio's own OpenCV: both cameras open through DirectShow and deliver frames |
 | Live preview | works (about 10-11 FPS, which is what the scanner's cameras deliver) |
@@ -21,6 +21,13 @@ JMStudio installs, starts, **recognises and connects to the Moose**, shows the l
 | Scanning | works: scans are recorded and processed. Repeated scan / cancel / delete data / scan again cycles and switching between the scan and edit modes are stable (they used to end in "0 frames per second", see item 6 below) |
 
 Without the camera fix JMStudio never identifies the scanner at all, so it is a required step.
+
+### Fox
+
+A **3DMakerpro Fox** (`0c45:636a`, `0c45:636b`, "KYT Camera A/B") has been reported working: live preview and scanning, on Fedora 45 with Proton Experimental 11.0 (without the Steam Linux Runtime) and JMStudio 2.6.17. One difference to the Moose:
+
+- **JMStudio cannot read the Fox's serial number by itself.** It reads it from the cameras' flash memory through `SonixCamera.dll`, which talks to the cameras' UVC extension unit through DirectShow's `IKsTopologyInfo`/`IKsControl`; Wine has neither. JMStudio then starts as "CR-Scan Lizard" and cannot download the calibration (`Download calib file ... Error:sn file not found`).
+- **Workaround:** enter the serial number in the dialog JMStudio shows. It is the cameras' USB serial: `lsusb -v -d 0c45:636a | grep iSerial` (for example `JMM8xxxxxx`). JMStudio then downloads the calibration, switches to **Fox** (`mooseLitePlugin.dll`, `MooseLite_KYT_100W`) and remembers the scanner type for the next start.
 
 ## Install
 
@@ -44,7 +51,7 @@ A complete run takes about half a minute plus the download. Run it again at any 
 - Steam with **Proton Experimental** installed (Library > Tools). Its Steam Linux Runtime comes along automatically.
 - A Vulkan capable GPU and recent Mesa/NVIDIA drivers.
 - `bash`, `usbutils` (`lsusb`). Optional: `winetricks`, `vulkan-tools`.
-- For the camera fix: `clang`, `lld`, `flex`, `bison`, `gcc`, `make`, `patch`, `curl`, `tar`, `xz`. It downloads the 33 MB Wine 11.0 source release once and builds two DLLs in about 10 seconds.
+- For the camera fix: `clang`, `lld`, `llvm` (for `llvm-dlltool`), `flex`, `bison`, `gcc`, `make`, `patch`, `curl`, `tar`, `xz` and the **libv4l2 headers** (`v4l-utils` on Arch, `libv4l-dev` on Debian/Ubuntu, `libv4l-devel` on Fedora/openSUSE). It downloads the 33 MB Wine 11.0 source release once and builds two DLLs in about 10 seconds.
 - A free JMMeta account to download the installer.
 
 Other options: any other Proton (for example GE-Proton) via `--proton`, or plain system Wine via `--runner wine`.
@@ -121,7 +128,7 @@ The Moose is two UVC cameras behind a USB hub. JMStudio finds it by looking at W
 
 - **The Moose's projector.** Whether JMStudio can drive it through Wine is unknown.
 - **Why a camera sometimes stops delivering frames** when the preview is stopped (item 6). The hang it caused is fixed; the stall itself was never reproduced outside JMStudio.
-- **Other 3DMakerpro scanners.** Only a Moose (`bcdc:000a`, `bcdc:000b`) has been tried. JMStudio's device plugins for other models read their cameras differently.
+- **Other 3DMakerpro scanners.** Only a Moose (`bcdc:000a`, `bcdc:000b`) and a Fox (`0c45:636a`, `0c45:636b`, see above) have been tried. JMStudio's device plugins for other models read their cameras differently.
 - **USB 3 vs. USB 2.** The Moose here is connected through a USB 2.0 hub at 480 Mbit/s and connects fine; JMStudio contains a "USB port is not Super-speed" message I have not seen.
 
 JMStudio's own log, useful for any report, is in `~/.local/share/jmstudio-linux/prefix/pfx/drive_c/users/steamuser/AppData/Roaming/Jimuyida/JMStudio/log/`. A healthy start looks like `Current device is Moose`, `ICT CameraA index:0 ...`, `Connect scanner successfully...`.
@@ -138,6 +145,8 @@ The Moose's cameras deliver **10 fps**: every mode they advertise (MJPEG 640x480
 3. `./jmstudio-linux --debug run`, connect the scanner, close the program, then inspect the log: `grep -iE 'devenum|mfplat|err:' "$(./jmstudio-linux logs)" | less`. For more channels: `WINEDEBUG='+timestamp,+devenum,+mfplat,err+all' ./jmstudio-linux --debug run`.
 4. Try another runner: `--proton GE-Proton11-7-x86_64` or `--runner wine` (the camera fix is built against Wine 11.0 and is only tested with Proton Experimental).
 
+**JMStudio connects, but there is no picture, the scanner's LEDs stay off and Scan does nothing** - the camera fix was built without libv4l2, so the camera filter cannot convert the scanner's MJPEG frames (the Proton log says `Reading from /dev/videoN requires libv4l2, but Wine was compiled without libv4l2 support`). Install the libv4l2 headers (see Requirements), close JMStudio and run `./jmstudio-linux camerafix` again; the build now stops with an error when libv4l2 is missing.
+
 **The preview shows 0 frames per second after a scan was cancelled or the mode was switched, and the scanner has to be unplugged and plugged in again** - that is the hang from item 6 above, fixed by patch 0006. `./jmstudio-linux doctor` tells you whether your camera fix includes it (otherwise: close JMStudio, run `./jmstudio-linux camerafix`).
 
 **JMStudio hangs at start at 100% CPU, or the Proton log ends in `double free or corruption`** - this is a crash in Proton's own graphics start-up (DXVK/Vulkan), before JMStudio touches a camera. It also happens without the camera fix (2 of 30 starts in a test; 5 of 30 with it, too few runs to tell the difference). Close the hung process (`pkill -x JMStudio.exe`) and start again.
@@ -146,7 +155,7 @@ The Moose's cameras deliver **10 fps**: every mode they advertise (MJPEG 640x480
 
 **Wrong scale on a HiDPI screen** - `./jmstudio-linux winecfg`, tab Graphics, adjust the DPI.
 
-**Other 3DMakerpro scanners** (Moose Lite, Fox, ...) - they may use other USB IDs. Plug the scanner in, find its ID in `lsusb`, add a line to `udev/70-3dmakerpro.rules` and the ID to `KNOWN_IDS` in the script, then `./jmstudio-linux udev`. A pull request with the ID is very welcome.
+**Other 3DMakerpro scanners** (Moose Lite, ...) - they may use other USB IDs. Plug the scanner in, find its ID in `lsusb`, add a line to `udev/70-3dmakerpro.rules` and the ID to `KNOWN_IDS` in the script, then `./jmstudio-linux udev`. A pull request with the ID is very welcome.
 
 **Start over** - `./jmstudio-linux uninstall`.
 
@@ -168,7 +177,9 @@ Mit diesem Repo läuft **JMStudio**, die Windows-Software für den **3DMakerpro 
 
 **Warum der Kamera-Fix nötig ist:** Wine meldet für jede Kamera einen Platzhalter-Pfad (`dummy_video0`), einen Anzeigenamen ohne USB-Kennung und kann Videokameras nicht über Media Foundation auflisten. JMStudio ermittelt Seriennummer und Kamera-IDs aber genau daraus. Sechs kleine Wine-Patches (`patches/`) beheben das und sorgen außerdem dafür, dass JMStudio die LED-Helligkeit einstellen kann und das Beenden einer Kamera nicht mehr hängen bleibt (sonst steht das Bild nach einem abgebrochenen Scan auf 0 FPS, bis man den Scanner abzieht). Sie werden aus den signierten Wine-11.0-Quellen gebaut und nur in das JMStudio-Prefix installiert, Proton bleibt unverändert (`./jmstudio-linux camerafix remove` macht alles rückgängig).
 
-**Voraussetzungen:** Steam mit *Proton Experimental*, Vulkan-fähige GPU, `usbutils`, für den Kamera-Fix `clang`, `lld`, `flex`, `bison`, `gcc`, `make`, `patch`, `curl`; ein kostenloses JMMeta-Konto für den Download.
+**Voraussetzungen:** Steam mit *Proton Experimental*, Vulkan-fähige GPU, `usbutils`, für den Kamera-Fix `clang`, `lld`, `llvm`, `flex`, `bison`, `gcc`, `make`, `patch`, `curl` und die libv4l2-Header (`v4l-utils` / `libv4l-dev` / `libv4l-devel`; ohne sie verbindet JMStudio zwar, bekommt aber kein Bild); ein kostenloses JMMeta-Konto für den Download.
+
+**Fox:** Mit einem 3DMakerpro Fox (`0c45:636a`, `0c45:636b`) funktionieren Livebild und Scannen ebenfalls. Die Seriennummer kann JMStudio unter Wine nicht selbst auslesen: im Dialog die USB-Seriennummer der Kameras eintragen (`lsusb -v -d 0c45:636a | grep iSerial`, z. B. `JMM8xxxxxx`).
 
 **Installation in einem Schritt**
 

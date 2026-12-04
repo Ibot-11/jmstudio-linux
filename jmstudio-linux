@@ -541,7 +541,7 @@ cmd_doctor() {
 # ---------------------------------------------------------------- guided install
 
 PROTON_APPID=1493710                # Steam app id of "Proton Experimental"
-BUILD_TOOLS=(clang lld-link flex bison gcc make patch curl tar xz)
+BUILD_TOOLS=(clang lld-link llvm-dlltool flex bison gcc make patch curl tar xz)
 
 have_tty() { { : < /dev/tty; } 2>/dev/null; }
 
@@ -571,13 +571,13 @@ package_install_command() {
 	fi
 	case " $id $like " in
 		*" arch "*|*" cachyos "*|*" manjaro "*|*" endeavouros "*)
-			echo "sudo pacman -S --needed clang lld flex bison gcc make patch curl tar xz usbutils linux-api-headers" ;;
+			echo "sudo pacman -S --needed clang lld llvm flex bison gcc make patch curl tar xz usbutils linux-api-headers v4l-utils" ;;
 		*" debian "*|*" ubuntu "*)
-			echo "sudo apt install clang lld flex bison gcc make patch curl tar xz-utils usbutils linux-libc-dev" ;;
+			echo "sudo apt install clang lld llvm flex bison gcc make patch curl tar xz-utils usbutils linux-libc-dev libv4l-dev" ;;
 		*" fedora "*|*" rhel "*)
-			echo "sudo dnf install clang lld flex bison gcc make patch curl tar xz usbutils kernel-headers" ;;
+			echo "sudo dnf install clang lld llvm flex bison gcc make patch curl tar xz usbutils kernel-headers libv4l-devel" ;;
 		*" suse "*|*" opensuse-tumbleweed "*|*" opensuse-leap "*)
-			echo "sudo zypper install clang lld flex bison gcc make patch curl tar xz usbutils linux-glibc-devel" ;;
+			echo "sudo zypper install clang lld llvm flex bison gcc make patch curl tar xz usbutils linux-glibc-devel libv4l-devel" ;;
 	esac
 }
 
@@ -609,6 +609,7 @@ install_requirements() {
 
 	missing="$(missing_tools "${BUILD_TOOLS[@]}")"
 	[[ -f /usr/include/linux/videodev2.h ]] || missing+="linux-headers "
+	[[ -f /usr/include/libv4l2.h ]] || missing+="libv4l2-headers "
 	if [[ -n $missing ]]; then
 		warn "missing tools for the camera fix: $missing"
 		cmd="$(package_install_command)"
@@ -619,6 +620,7 @@ install_requirements() {
 		fi
 		missing="$(missing_tools "${BUILD_TOOLS[@]}")"
 		[[ -f /usr/include/linux/videodev2.h ]] || missing+="linux-headers "
+		[[ -f /usr/include/libv4l2.h ]] || missing+="libv4l2-headers "
 		[[ -z $missing ]] || die "still missing: $missing"
 	fi
 	ok "build tools for the camera fix"
