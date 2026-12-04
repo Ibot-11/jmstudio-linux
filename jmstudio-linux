@@ -300,10 +300,31 @@ Done. Next steps:
 EOF
 }
 
+# A message the user also sees when JMStudio is started from the application menu (no terminal).
+notify() {
+	msg "$*"
+	command -v notify-send >/dev/null && notify-send -a "JMStudio (3DMakerpro)" -i applications-graphics "JMStudio" "$*" 2>/dev/null || true
+}
+
 cmd_run() {
 	load_state
 	[[ -n $EXE && -f $EXE ]] || die "JMStudio is not set up yet. Run: jmstudio-linux setup (see --help)"
 	resolve_runner
+	# A Proton update or a newer checkout can leave the camera fix missing or outdated; JMStudio
+	# then silently finds no scanner. Repair it before starting (fast unless it has to rebuild).
+	if ! jmstudio_running && ! { camerafix_installed && camerafix_current; }; then
+		notify "Updating the camera fix before starting..."
+		mkdir -p "$LOG_DIR"
+		if ! (camerafix_install) >"$LOG_DIR/camerafix.log" 2>&1; then
+			notify "The camera fix could not be installed, the scanner will not be found. Run 'jmstudio-linux doctor' in a terminal (log: $LOG_DIR/camerafix.log)."
+		fi
+	fi
+	# The Fox's serial cannot be read under Wine; show it until JMStudio has switched to the Fox
+	# (ScannerType 22 is stored once the serial was entered).
+	local sn
+	if sn="$(fox_serial)" && ! grep -qs '"ScannerType"=dword:00000016' "$(wine_prefix)/user.reg"; then
+		notify "3DMakerpro Fox: when JMStudio asks for the serial number, enter $sn"
+	fi
 	cd "$(dirname "$EXE")"
 	run_in_prefix "$EXE" "$@"
 }
