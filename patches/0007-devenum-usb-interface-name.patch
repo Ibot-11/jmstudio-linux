@@ -1,0 +1,36 @@
+devenum: Name USB cameras after their interface string, as Windows does.
+
+--- a/dlls/devenum/createdevenum.c
++++ b/dlls/devenum/createdevenum.c
+@@ -775,6 +775,23 @@
+     return TRUE;
+ }
+ 
++/* Windows names a USB camera after the string descriptor of its function or video interface;
++ * Linux's uvcvideo uses the product string with that one appended, e.g. "KYT Camera A:
++ * JMM8xxxxxx_A" for a camera Windows calls "JMM8xxxxxx_A". Applications may read information
++ * from the name (JMStudio takes the serial number of a 3DMakerpro scanner from it), so use the
++ * interface string from sysfs, as Windows does, when there is one. */
++static void get_usb_friendly_name(unsigned int index, WCHAR *name, size_t len)
++{
++    WCHAR dir[MAX_PATH], buf[128];
++    char iface[128];
++
++    swprintf(dir, ARRAY_SIZE(dir), SYSFS_VIDEO4LINUX L"\\video%u\\device", index);
++    if (!read_sysfs_attr(dir, L"interface", iface, sizeof(iface))) return;
++    if (!MultiByteToWideChar(CP_UTF8, 0, iface, -1, buf, ARRAY_SIZE(buf))) return;
++    TRACE("video%u: %s -> %s\n", index, debugstr_w(name), debugstr_w(buf));
++    lstrcpynW(name, buf, len);
++}
++
+ /* Every enumeration used to wipe the device list in the registry and rebuild it, so a thread
+  * listing the cameras while another one did the same (or while the list was being walked by a
+  * caller that parses a moniker's display name) could see no camera at all. Video capture
+@@ -814,6 +831,7 @@
+             continue;
+         }
+ 
++        get_usb_friendly_name(i, friendlyname, ARRAY_SIZE(friendlyname));
+         swprintf(name, ARRAY_SIZE(name), L"video%d", i);
+ 
+         hr = register_codec(&CLSID_VideoInputDeviceCategory, name,

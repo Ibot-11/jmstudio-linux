@@ -300,10 +300,25 @@ Done. Next steps:
 EOF
 }
 
+# A message the user also sees when JMStudio is started from the application menu (no terminal).
+notify() {
+	msg "$*"
+	command -v notify-send >/dev/null && notify-send -a "JMStudio (3DMakerpro)" -i applications-graphics "JMStudio" "$*" 2>/dev/null || true
+}
+
 cmd_run() {
 	load_state
 	[[ -n $EXE && -f $EXE ]] || die "JMStudio is not set up yet. Run: jmstudio-linux setup (see --help)"
 	resolve_runner
+	# A Proton update or a newer checkout can leave the camera fix missing or outdated; JMStudio
+	# then silently finds no scanner. Repair it before starting (fast unless it has to rebuild).
+	if ! jmstudio_running && ! { camerafix_installed && camerafix_current; }; then
+		notify "Updating the camera fix before starting..."
+		mkdir -p "$LOG_DIR"
+		if ! (camerafix_install) >"$LOG_DIR/camerafix.log" 2>&1; then
+			notify "The camera fix could not be installed, the scanner will not be found. Run 'jmstudio-linux doctor' in a terminal (log: $LOG_DIR/camerafix.log)."
+		fi
+	fi
 	cd "$(dirname "$EXE")"
 	run_in_prefix "$EXE" "$@"
 }
@@ -480,6 +495,10 @@ cmd_uninstall() {
 	return 0
 }
 
+# RAM + swap in GiB. Processing a scan needs a lot: texture mapping alone used ~11 GB with a Fox.
+MIN_MEMORY_GIB=24
+memory_gib() { awk '/^(MemTotal|SwapTotal):/ {kb += $2} END {printf "%d", kb / 1048576}' /proc/meminfo; }
+
 cmd_doctor() {
 	local ok=0 bad=0
 	pass() { printf '  \033[32mok\033[0m    %s\n' "$*"; ok=$((ok+1)); }
@@ -528,6 +547,11 @@ cmd_doctor() {
 	fi
 	id -nG | tr ' ' '\n' | grep -qx video && pass "user is in group 'video'" || note "user not in group 'video' (cameras may need it)"
 
+	echo "Memory"
+	local mem; mem="$(memory_gib)"
+	if (( mem >= MIN_MEMORY_GIB )); then pass "RAM + swap: $mem GiB"
+	else note "RAM + swap: only $mem GiB - processing a scan can need more (texture mapping alone ~11 GB); JMStudio is then closed by the OOM killer. Add swap, see README > Troubleshooting"; fi
+
 	echo "Graphics"
 	if command -v vulkaninfo >/dev/null; then
 		vulkaninfo --summary 2>/dev/null | sed -n 's/^[[:space:]]*deviceName[[:space:]]*=[[:space:]]*/  ok    GPU: /p' | sort -u
@@ -541,7 +565,7 @@ cmd_doctor() {
 # ---------------------------------------------------------------- guided install
 
 PROTON_APPID=1493710                # Steam app id of "Proton Experimental"
-BUILD_TOOLS=(clang lld-link flex bison gcc make patch curl tar xz)
+BUILD_TOOLS=(clang lld-link llvm-dlltool flex bison gcc make patch curl tar xz)
 
 have_tty() { { : < /dev/tty; } 2>/dev/null; }
 
@@ -571,13 +595,13 @@ package_install_command() {
 	fi
 	case " $id $like " in
 		*" arch "*|*" cachyos "*|*" manjaro "*|*" endeavouros "*)
-			echo "sudo pacman -S --needed clang lld flex bison gcc make patch curl tar xz usbutils linux-api-headers" ;;
+			echo "sudo pacman -S --needed clang lld llvm flex bison gcc make patch curl tar xz usbutils linux-api-headers v4l-utils" ;;
 		*" debian "*|*" ubuntu "*)
-			echo "sudo apt install clang lld flex bison gcc make patch curl tar xz-utils usbutils linux-libc-dev" ;;
+			echo "sudo apt install clang lld llvm flex bison gcc make patch curl tar xz-utils usbutils linux-libc-dev libv4l-dev" ;;
 		*" fedora "*|*" rhel "*)
-			echo "sudo dnf install clang lld flex bison gcc make patch curl tar xz usbutils kernel-headers" ;;
+			echo "sudo dnf install clang lld llvm flex bison gcc make patch curl tar xz usbutils kernel-headers libv4l-devel" ;;
 		*" suse "*|*" opensuse-tumbleweed "*|*" opensuse-leap "*)
-			echo "sudo zypper install clang lld flex bison gcc make patch curl tar xz usbutils linux-glibc-devel" ;;
+			echo "sudo zypper install clang lld llvm flex bison gcc make patch curl tar xz usbutils linux-glibc-devel libv4l-devel" ;;
 	esac
 }
 
@@ -609,6 +633,7 @@ install_requirements() {
 
 	missing="$(missing_tools "${BUILD_TOOLS[@]}")"
 	[[ -f /usr/include/linux/videodev2.h ]] || missing+="linux-headers "
+	[[ -f /usr/include/libv4l2.h ]] || missing+="libv4l2-headers "
 	if [[ -n $missing ]]; then
 		warn "missing tools for the camera fix: $missing"
 		cmd="$(package_install_command)"
@@ -619,6 +644,7 @@ install_requirements() {
 		fi
 		missing="$(missing_tools "${BUILD_TOOLS[@]}")"
 		[[ -f /usr/include/linux/videodev2.h ]] || missing+="linux-headers "
+		[[ -f /usr/include/libv4l2.h ]] || missing+="libv4l2-headers "
 		[[ -z $missing ]] || die "still missing: $missing"
 	fi
 	ok "build tools for the camera fix"
