@@ -5,6 +5,9 @@
 #                      (Wine says "dummy_videoN", so JMStudio cannot read the vendor/product ID)
 #                0003: the camera's display name is "@device:pnp:<DevicePath>" like on Windows
 #                      (JMStudio's Moose module parses vid_/&mi_ out of it)
+#                0007: a USB camera's FriendlyName is its interface string like on Windows
+#                      ("JMM8xxxxxx_A" instead of "KYT Camera A: JMM8xxxxxx_A"; JMStudio takes
+#                      the scanner's serial number from it)
 #   mf.dll       0002: Media Foundation lists the cameras (Qt's camera list, which JMStudio
 #                      uses to find the scanner's serial number, is empty without it)
 #   qcapjm       0004: the camera filter gets IAMCameraControl and more V4L2 controls (exposure,
@@ -17,8 +20,10 @@
 #
 # All are built from the Wine 11.0 release sources with clang; nothing is installed.
 # Output: devenum.dll, mf.dll and overlay/{x86_64-windows/qcapjm.dll,x86_64-unix/qcapjm.so}.
-# Needs: clang, lld, flex, bison, gcc, make, patch, curl, tar, xz and the kernel headers
-# (linux/videodev2.h).
+# Needs: clang, lld, llvm-dlltool, flex, bison, gcc, make, patch, curl, tar, xz, the kernel headers
+# (linux/videodev2.h) and the libv4l2 headers (libv4l2.h).
+# Without libv4l2, qcapjm cannot convert the scanner's MJPEG frames: JMStudio still "connects",
+# but no frame ever arrives and the scanner's LEDs stay off.
 # Usage: build.sh [OUTPUT_DIR]      (default: ./camerafix-build-out)
 set -euo pipefail
 
@@ -36,10 +41,11 @@ WORK="${XDG_CACHE_HOME:-$HOME/.cache}/jmstudio-linux/wine-build"
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 msg() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 
-for c in clang lld-link flex bison gcc make patch curl tar xz sha256sum; do
+for c in clang lld-link llvm-dlltool flex bison gcc make patch curl tar xz sha256sum; do
 	command -v "$c" >/dev/null || die "missing build tool: $c"
 done
 [[ -f /usr/include/linux/videodev2.h ]] || die "missing the kernel headers (linux/videodev2.h): install linux-api-headers (Arch) or linux-libc-dev (Debian/Ubuntu)"
+[[ -f /usr/include/libv4l2.h ]] || die "missing the libv4l2 headers (libv4l2.h): install v4l-utils (Arch), libv4l-dev (Debian/Ubuntu) or libv4l-devel (Fedora/openSUSE)"
 
 mkdir -p "$WORK" "$OUT"
 TARBALL="$WORK/wine-$WINE_VERSION.tar.xz"
@@ -62,8 +68,11 @@ cd "$WORK/build"
 "$SRC/configure" --enable-archs=x86_64 --with-mingw=clang --disable-tests --without-x --without-wayland \
 	--without-alsa --without-pulse --without-oss --without-cups --without-sane --without-gphoto \
 	--without-pcap --without-krb5 --without-gstreamer --without-ffmpeg --without-vulkan \
-	--without-opencl --without-usb --without-udev --without-sdl > configure.log 2>&1 \
+	--without-opencl --without-usb --without-udev --without-sdl --without-freetype > configure.log 2>&1 \
 	|| die "configure failed, see $WORK/build/configure.log"
+# configure silently leaves libv4l2 out when it cannot link it; the camera filter is useless then.
+grep -q '^checking for -lv4l2\.\.\. libv4l2' configure.log \
+	|| die "configure did not find libv4l2 (see $WORK/build/configure.log); install the libv4l2 development package"
 
 msg "building ${DLLS[*]} qcapjm"
 targets=(dlls/qcap/x86_64-windows/qcapjm.dll dlls/qcap/qcapjm.so)

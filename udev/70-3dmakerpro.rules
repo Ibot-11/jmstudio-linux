@@ -6,9 +6,9 @@
 # so no group membership or world-writable device node is needed.
 #
 # bcdc:000a / bcdc:000b  "ICTCamera A/B", serial JMM..., seen on a Moose bought in 2026
-# 0c45:636a / 0c45:636b  "KYT Camera A/B", reported on a forum for another unit
+# 0c45:636a / 0c45:636b  "KYT Camera A/B" (Sonix), serial JMM..., 3DMakerpro Fox (tested)
 #
-# Other 3DMakerpro scanners (Moose Lite, Fox, ...) may use other IDs: find them with
+# Other 3DMakerpro scanners (Moose Lite, ...) may use other IDs: find them with
 # `lsusb` while the scanner is plugged in and add a line below (and to KNOWN_IDS in
 # jmstudio-linux), then run `jmstudio-linux udev`.
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="bcdc", TAG+="uaccess"
