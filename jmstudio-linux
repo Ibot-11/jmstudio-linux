@@ -315,7 +315,9 @@ cmd_run() {
 	if ! jmstudio_running && ! { camerafix_installed && camerafix_current; }; then
 		notify "Updating the camera fix before starting..."
 		mkdir -p "$LOG_DIR"
-		if ! (camerafix_install) >"$LOG_DIR/camerafix.log" 2>&1; then
+		# A separate process, not a subshell: inside `if !` bash ignores `set -e`, and a failed
+		# build would go on and overwrite the DLLs in the prefix.
+		if ! JMSTUDIO_PROTON="$PROTON_NAME" JMSTUDIO_RUNNER="$RUNNER" "$SCRIPT" camerafix install >"$LOG_DIR/camerafix.log" 2>&1; then
 			notify "The camera fix could not be installed, the scanner will not be found. Run 'jmstudio-linux doctor' in a terminal (log: $LOG_DIR/camerafix.log)."
 		fi
 	fi
