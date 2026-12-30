@@ -31,7 +31,7 @@ SCRIPT_DIR="$(dirname "$SCRIPT")"
 KNOWN_IDS=(bcdc: 0c45:636a 0c45:636b)
 
 # Filled in by resolve_runner
-PROTON_DIR="" SLR_ENTRY="" STEAM_ROOT="" EXE=""
+PROTON_DIR="" SLR_ENTRY="" SLR_MISSING="" STEAM_ROOT="" EXE=""
 
 msg()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -112,9 +112,12 @@ find_proton() {
 }
 
 # The container runtime a Proton build asks for (toolmanifest require_tool_appid).
+# Steam app id of the container runtime this Proton needs
+slr_appid() { sed -n 's/.*"require_tool_appid"[[:space:]]*"\([0-9]*\)".*/\1/p' "$1/toolmanifest.vdf" 2>/dev/null | head -1; }
+
 find_slr_entry() {
 	local proton="$1" appid lib acf dir
-	appid="$(sed -n 's/.*"require_tool_appid"[[:space:]]*"\([0-9]*\)".*/\1/p' "$proton/toolmanifest.vdf" 2>/dev/null | head -1)"
+	appid="$(slr_appid "$proton")"
 	[[ -n $appid ]] || return 1
 	while IFS= read -r lib; do
 		acf="$lib/steamapps/appmanifest_$appid.acf"
@@ -140,7 +143,9 @@ resolve_runner() {
 	if [[ $RUNNER == auto || $RUNNER == slr ]]; then
 		if SLR_ENTRY="$(find_slr_entry "$PROTON_DIR")"; then RUNNER=slr
 		elif [[ $RUNNER == slr ]]; then die "Steam Linux Runtime for $PROTON_NAME not installed (start Steam once with that Proton)"
-		else warn "Steam Linux Runtime not found, running Proton without its container"; RUNNER=proton
+		else
+			SLR_MISSING="Steam Linux Runtime missing, JMStudio may hang at start without a window. Install it with: steam steam://install/$(slr_appid "$PROTON_DIR")"
+			warn "$SLR_MISSING"; RUNNER=proton
 		fi
 	fi
 }
@@ -310,6 +315,8 @@ cmd_run() {
 	load_state
 	[[ -n $EXE && -f $EXE ]] || die "JMStudio is not set up yet. Run: jmstudio-linux setup (see --help)"
 	resolve_runner
+	# From the menu entry nobody sees the terminal warning
+	[[ -z $SLR_MISSING ]] || notify "$SLR_MISSING"
 	# A Proton update or a newer checkout can leave the camera fix missing or outdated; JMStudio
 	# then silently finds no scanner. Repair it before starting (fast unless it has to rebuild).
 	if ! jmstudio_running && ! { camerafix_installed && camerafix_current; }; then
@@ -513,6 +520,7 @@ cmd_doctor() {
 		pass "runner: $RUNNER${PROTON_DIR:+ / $PROTON_DIR}"
 		[[ -n $PROTON_DIR ]] && note "version: $(tr -d '\n' < "$PROTON_DIR/version" 2>/dev/null)"
 		[[ -n $SLR_ENTRY ]] && pass "container runtime: $SLR_ENTRY"
+		[[ -z $SLR_MISSING ]] || fail "$SLR_MISSING"
 	else
 		fail "no usable Proton/Wine found (see --help)"
 	fi
@@ -629,7 +637,11 @@ install_requirements() {
 	PROTON_DIR="$(find_proton)"
 	ok "Proton: $(basename "$PROTON_DIR") ($(tr -d '\n' < "$PROTON_DIR/version" 2>/dev/null))"
 
-	# Steam installs the container runtime together with Proton; it may still be downloading.
+	# Steam usually installs the container runtime together with Proton, but not always (for
+	# example when a Proton update starts requiring a newer one).
+	if ! find_slr_entry "$PROTON_DIR" >/dev/null && ask "Steam Linux Runtime for Proton is missing. Open Steam's install dialog for it now?" y; then
+		(steam "steam://install/$(slr_appid "$PROTON_DIR")" || xdg-open "steam://install/$(slr_appid "$PROTON_DIR")") >/dev/null 2>&1 &
+	fi
 	for ((n = 0; n < 200; n++)); do find_slr_entry "$PROTON_DIR" >/dev/null && break; (( n == 0 )) && msg "waiting for Steam to finish downloading the Steam Linux Runtime..."; sleep 3; done
 	find_slr_entry "$PROTON_DIR" >/dev/null || warn "Steam Linux Runtime not found; Proton will run without its container"
 
